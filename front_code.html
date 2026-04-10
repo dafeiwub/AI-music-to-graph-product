@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Music Transcriber</title>
+    <!-- 引入极简风格字体 Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+    <!-- 引入 Lucide 图标库 -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        /* ================= 设计系统变量 ================= */
+        :root {
+            --bg-top: #ffffff;
+            --bg-bottom: #e0e7ff;
+            --glass-bg: rgba(255, 255, 255, 0.65);
+            --glass-border: rgba(255, 255, 255, 0.8);
+            --glass-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.05);
+            --primary: #5D5CFF;
+            --primary-glow: rgba(93, 92, 255, 0.4);
+            --text-main: #1A202C;
+            --text-muted: #718096;
+            --highlight: #FFD700;
+            --radius: 16px;
+            --transition: all 0.4s cubic-bezier(0.25, 0.8, 0.25, 1);
+        }
+
+        /* ================= 全局样式 ================= */
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            /* 镜面高光白色背景 */
+            background: radial-gradient(circle at 50% -20%, var(--bg-top) 0%, var(--bg-bottom) 100%);
+            min-height: 100vh;
+            color: var(--text-main);
+            overflow-x: hidden;
+            display: flex;
+            flex-direction: column;
+        }
+
+        /* 玻璃态基础类 */
+        .glass {
+            background: var(--glass-bg);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid var(--glass-border);
+            border-radius: var(--radius);
+            box-shadow: var(--glass-shadow);
+        }
+
+        /* 通用按钮样式 */
+        .btn {
+            padding: 12px 24px;
+            border-radius: 12px;
+            border: none;
+            font-weight: 500;
+            font-size: 15px;
+            cursor: pointer;
+            transition: var(--transition);
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            font-family: 'Inter', sans-serif;
+        }
+
+        .btn-primary {
+            background: var(--primary);
+            color: white;
+            box-shadow: 0 4px 12px var(--primary-glow);
+        }
+
+        .btn-primary:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 24px var(--primary-glow);
+        }
+
+        /* 隐藏状态类 (用于平滑切换) */
+        .view-state {
+            display: none;
+            animation: fadeIn 0.6s ease forwards;
+        }
+        .view-state.active { display: flex; flex-direction: column; }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        /* ================= [Header] ================= */
+        header {
+            padding: 24px 48px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-weight: 600;
+            font-size: 20px;
+        }
+        .logo i { color: var(--primary); }
+
+        nav { display: flex; gap: 24px; }
+        nav a { text-decoration: none; color: var(--text-muted); transition: color 0.2s; }
+        nav a:hover { color: var(--text-main); }
+
+        /* ================= 页面主容器 ================= */
+        main {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            width: 100%;
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        /* ================= [状态1: Upload Hero] ================= */
+        #upload-view {
+            width: 100%;
+            max-width: 600px;
+            align-items: center;
+        }
+
+        .upload-zone {
+            width: 100%;
+            padding: 60px 40px;
+            border: 2px dashed rgba(113, 128, 150, 0.3);
+            border-radius: var(--radius);
+            text-align: center;
+            transition: var(--transition);
+            cursor: pointer;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .upload-zone:hover, .upload-zone.dragover {
+            border-color: var(--primary);
+            background: rgba(255, 255, 255, 0.8);
+        }
+
+        .upload-icon-wrapper {
+            width: 80px;
+            height: 80px;
+            background: linear-gradient(135deg, #f0f4ff, #e0e7ff);
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            margin: 0 auto 24px;
+            color: var(--primary);
+            box-shadow: inset 0 2px 4px rgba(255,255,255,0.8), 0 8px 16px rgba(93, 92, 255, 0.15);
+            transition: var(--transition);
+        }
+
+        .upload-zone:hover .upload-icon-wrapper { transform: scale(1.05); }
+
+        .hint-text { color: var(--text-muted); font-size: 14px; margin-top: 16px; }
+
+        /* ================= [状态2: Processing] ================= */
+        #processing-view {
+            width: 100%;
+            max-width: 500px;
+            text-align: center;
+            padding: 40px;
+        }
+
+        .waveform-loader {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            gap: 6px;
+            height: 60px;
+            margin-bottom: 24px;
+        }
+
+        .bar {
+            width: 6px;
+            background: var(--primary);
+            border-radius: 6px;
+            animation: pulse 1s ease-in-out infinite;
+        }
+        .bar:nth-child(1) { height: 20px; animation-delay: 0.0s; }
+        .bar:nth-child(2) { height: 50px; animation-delay: 0.2s; }
+        .bar:nth-child(3) { height: 30px; animation-delay: 0.4s; }
+        .bar:nth-child(4) { height: 60px; animation-delay: 0.6s; }
+        .bar:nth-child(5) { height: 40px; animation-delay: 0.8s; }
+
+        @keyframes pulse {
+            0%, 100% { transform: scaleY(1); opacity: 0.5; }
+            50% { transform: scaleY(1.5); opacity: 1; }
+        }
+
+        .progress-container {
+            width: 100%;
+            height: 4px;
+            background: rgba(0,0,0,0.05);
+            border-radius: 4px;
+            margin-top: 20px;
+            overflow: hidden;
+        }
+        .progress-bar {
+            height: 100%;
+            width: 0%;
+            background: var(--primary);
+            transition: width 0.3s;
+        }
+
+        /* ================= [状态3: Result Section] ================= */
+        #result-view { width: 100%; height: 100%; }
+
+        .split-layout {
+            display: grid;
+            grid-template-columns: 300px 1fr;
+            gap: 24px;
+            height: 500px;
+            width: 100%;
+        }
+
+        /* 左侧：播放器 */
+        .player-panel {
+            padding: 24px;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+        }
+
+        .fake-audio-wave {
+            width: 100%;
+            height: 60px;
+            background: repeating-linear-gradient(90deg, #CBD5E0 0px, #CBD5E0 2px, transparent 2px, transparent 6px);
+            opacity: 0.5;
+            margin: 20px 0;
+            position: relative;
+        }
+        .playhead {
+            position: absolute;
+            left: 0; top: -5px; bottom: -5px; width: 2px;
+            background: var(--primary);
+            box-shadow: 0 0 8px var(--primary);
+            transition: left 0.1s linear;
+        }
+
+        .controls { display: flex; justify-content: center; gap: 16px; }
+        .icon-btn {
+            background: white; border: none; border-radius: 50%;
+            width: 48px; height: 48px;
+            display: flex; align-items: center; justify-content: center;
+            box-shadow: var(--glass-shadow); cursor: pointer; color: var(--text-main);
+            transition: var(--transition);
+        }
+        .icon-btn:hover { background: var(--primary); color: white; transform: scale(1.05); }
+
+        /* 右侧：乐谱视图 */
+        .sheet-panel {
+            padding: 24px;
+            position: relative;
+            overflow-y: auto;
+            background: white; /* 乐谱需要纯白底色提高对比度 */
+        }
+
+        .sheet-toolbar {
+            position: absolute;
+            top: 24px; right: 24px;
+            display: flex; gap: 8px;
+        }
+        
+        .tool-btn {
+            background: var(--glass-bg); border: 1px solid var(--glass-border);
+            padding: 8px; border-radius: 8px; cursor: pointer;
+        }
+
+        /* 模拟乐谱五线谱 */
+        .stave {
+            margin-top: 60px;
+            height: 100px;
+            background: repeating-linear-gradient(180deg, transparent 0px, transparent 10px, #E2E8F0 10px, #E2E8F0 12px);
+            position: relative;
+        }
+        
+        /* 模拟音符 */
+        .note {
+            position: absolute; width: 14px; height: 10px;
+            background: var(--text-main); border-radius: 50%;
+            transform: rotate(-15deg); transition: var(--transition);
+        }
+        .note::after {
+            content: ''; position: absolute; right: 0; bottom: 0;
+            width: 2px; height: 35px; background: var(--text-main);
+        }
+        .note.active {
+            background: var(--primary);
+            box-shadow: 0 0 16px 4px rgba(255, 215, 0, 0.6); /* 发光特效 */
+        }
+        .note.active::after { background: var(--primary); }
+
+        /* ================= [底部面板: Exports] ================= */
+        .bottom-panel {
+            margin-top: 24px;
+            padding: 16px 32px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .export-actions { display: flex; gap: 16px; }
+        
+        .btn-export {
+            background: rgba(255,255,255,0.5);
+            border: 1px solid white;
+            color: var(--text-main);
+        }
+        .btn-export:hover {
+            background: white;
+            box-shadow: 0 0 20px rgba(255,255,255,0.8); /* 悬浮泛光 */
+        }
+
+        @media (max-width: 768px) {
+            .split-layout { grid-template-columns: 1fr; height: auto; }
+            .bottom-panel { flex-direction: column; gap: 16px; }
+            .export-actions { flex-direction: column; width: 100%; }
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Header -->
+    <header>
+        <div class="logo">
+            <i data-lucide="audio-lines"></i>
+            SonosAI
+        </div>
+        <nav>
+            <a href="#">How it works</a>
+            <a href="#">My Library</a>
+        </nav>
+    </header>
+
+    <main>
+        <!-- State 1: Upload Hero -->
+        <div id="upload-view" class="view-state active glass">
+            <div class="upload-zone" id="drop-zone" onclick="startProcess()">
+                <div class="upload-icon-wrapper">
+                    <i data-lucide="music-4" size="32"></i>
+                </div>
+                <h2 style="margin-bottom: 12px; font-weight: 600;">Upload Audio</h2>
+                <button class="btn btn-primary">
+                    <i data-lucide="upload-cloud" size="18"></i>
+                    Select File
+                </button>
+                <p class="hint-text">Or drag & drop your MP3/WAV here</p>
+                <p class="hint-text" style="font-size: 12px; margin-top: 8px;">Max duration: ≤60s • Auto-detects Piano & Guitar</p>
+            </div>
+        </div>
+
+        <!-- State 2: Processing -->
+        <div id="processing-view" class="view-state glass">
+            <div class="waveform-loader">
+                <div class="bar"></div>
+                <div class="bar"></div>
+                <div class="bar"></div>
+                <div class="bar"></div>
+                <div class="bar"></div>
+            </div>
+            <h3 id="process-text">Analyzing harmonics...</h3>
+            <p class="hint-text">AI is extracting notes</p>
+            <div class="progress-container">
+                <div class="progress-bar" id="progress-bar"></div>
+            </div>
+        </div>
+
+        <!-- State 3: Result Section -->
+        <div id="result-view" class="view-state">
+            <div class="split-layout">
+                
+                <!-- LEFT: Audio Player -->
+                <div class="glass player-panel">
+                    <div>
+                        <h3 style="font-size: 16px; color: var(--text-muted);">Source Audio</h3>
+                        <h2 style="font-size: 20px; margin-top: 8px;">melody_idea.mp3</h2>
+                        <div class="fake-audio-wave">
+                            <div class="playhead" id="playhead"></div>
+                        </div>
+                    </div>
+                    
+                    <div class="controls">
+                        <button class="icon-btn"><i data-lucide="rewind"></i></button>
+                        <button class="icon-btn" onclick="togglePlay()" id="play-btn" style="width: 64px; height: 64px; background: var(--primary); color: white;">
+                            <i data-lucide="play" fill="white"></i>
+                        </button>
+                        <button class="icon-btn"><i data-lucide="fast-forward"></i></button>
+                    </div>
+                </div>
+
+                <!-- RIGHT: Sheet Music Viewer -->
+                <div class="glass sheet-panel" id="sheet-panel">
+                    <div class="sheet-toolbar">
+                        <button class="tool-btn"><i data-lucide="zoom-out" size="16"></i></button>
+                        <button class="tool-btn"><i data-lucide="zoom-in" size="16"></i></button>
+                    </div>
+                    
+                    <h3 style="font-size: 16px; color: var(--text-muted); margin-bottom: 24px;">Generated Notation</h3>
+                    
+                    <!-- 模拟生成的五线谱与音符 -->
+                    <div class="stave">
+                        <div class="note" style="left: 10%; top: 12px;"></div>
+                        <div class="note" style="left: 25%; top: 24px;"></div>
+                        <div class="note" style="left: 40%; top: 12px;"></div>
+                        <div class="note" style="left: 55%; top: -12px;"></div>
+                        <div class="note" style="left: 70%; top: 36px;"></div>
+                        <div class="note" style="left: 85%; top: 24px;"></div>
+                    </div>
+                    <div class="stave">
+                        <div class="note" style="left: 15%; top: 24px;"></div>
+                        <div class="note" style="left: 35%; top: 48px;"></div>
+                        <div class="note" style="left: 55%; top: 12px;"></div>
+                        <div class="note" style="left: 75%; top: -12px;"></div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Bottom Panel: Export -->
+            <div class="glass bottom-panel">
+                <span style="font-weight: 500;">Ready to play?</span>
+                <div class="export-actions">
+                    <button class="btn btn-export">
+                        <i data-lucide="download" size="16" color="#3182ce"></i> MIDI
+                    </button>
+                    <button class="btn btn-export">
+                        <i data-lucide="file-text" size="16" color="#38a169"></i> PDF
+                    </button>
+                    <button class="btn btn-export">
+                        <i data-lucide="code" size="16" color="#805ad5"></i> MusicXML
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // 初始化图标
+        lucide.createIcons();
+
+        // 获取视图容器
+        const uploadView = document.getElementById('upload-view');
+        const processingView = document.getElementById('processing-view');
+        const resultView = document.getElementById('result-view');
+        
+        // --- 模拟上传与处理流程 ---
+        function startProcess() {
+            // 切换到处理中状态
+            uploadView.classList.remove('active');
+            processingView.classList.add('active');
+
+            const progressBar = document.getElementById('progress-bar');
+            const processText = document.getElementById('process-text');
+            
+            let progress = 0;
+            const texts = ["Analyzing harmonics...", "Detecting tempo...", "Writing notation..."];
+            let textIdx = 0;
+
+            const interval = setInterval(() => {
+                progress += Math.random() * 15;
+                if (progress > 100) progress = 100;
+                
+                progressBar.style.width = progress + '%';
+
+                // 更换提示文本
+                if(progress > 30 && textIdx === 0) { processText.innerText = texts[1]; textIdx++; }
+                if(progress > 70 && textIdx === 1) { processText.innerText = texts[2]; textIdx++; }
+
+                if (progress === 100) {
+                    clearInterval(interval);
+                    setTimeout(showResults, 500); // 延迟半秒显示结果，UX更好
+                }
+            }, 300);
+        }
+
+        function showResults() {
+            processingView.classList.remove('active');
+            resultView.classList.add('active');
+        }
+
+        // --- 模拟播放与音符高亮 (Micro-interactions) ---
+        let isPlaying = false;
+        let playInterval;
+        let playProgress = 0;
+
+        function togglePlay() {
+            const btn = document.getElementById('play-btn');
+            const icon = btn.querySelector('i');
+            const playhead = document.getElementById('playhead');
+            const notes = document.querySelectorAll('.note');
+            
+            isPlaying = !isPlaying;
+
+            if (isPlaying) {
+                // 切换为暂停图标
+                icon.setAttribute('data-lucide', 'pause');
+                lucide.createIcons();
+                
+                // 模拟播放头移动和音符点亮
+                playInterval = setInterval(() => {
+                    playProgress += 1;
+                    if(playProgress > 100) playProgress = 0; // 循环播放
+                    
+                    playhead.style.left = playProgress + '%';
+
+                    // 简单计算：当播放头经过某个百分比时，点亮对应位置的音符
+                    notes.forEach(note => {
+                        const notePos = parseFloat(note.style.left);
+                        // 当播放头在音符附近时(误差3%)，添加 active 泛光效果
+                        if (Math.abs(playProgress - notePos) < 3) {
+                            note.classList.add('active');
+                        } else {
+                            note.classList.remove('active');
+                        }
+                    });
+
+                }, 50); // 50ms 更新一次
+            } else {
+                // 停止播放
+                icon.setAttribute('data-lucide', 'play');
+                lucide.createIcons();
+                clearInterval(playInterval);
+                notes.forEach(n => n.classList.remove('active')); // 熄灭所有音符
+            }
+        }
+
+        // --- 拖拽交互效果 ---
+        const dropZone = document.getElementById('drop-zone');
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, preventDefaults, false);
+        });
+        function preventDefaults(e) { e.preventDefault(); e.stopPropagation(); }
+        
+        ['dragenter', 'dragover'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => dropZone.classList.add('dragover'), false);
+        });
+        ['dragleave', 'drop'].forEach(eventName => {
+            dropZone.addEventListener(eventName, () => dropZone.classList.remove('dragover'), false);
+        });
+        dropZone.addEventListener('drop', startProcess, false);
+    </script>
+</body>
+</html>
